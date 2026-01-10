@@ -36,17 +36,62 @@ export async function generateWithLLM(text: string, scenarioId: ScenarioId, conf
 
   const instruction = scenarioInstructions[scenarioId];
 
+  // Define scenario-specific few-shot examples to guide the LLM
+  const scenarioExamples: Record<ScenarioId, string> = {
+    'daily-conversation': `
+      Example 1:
+      Input: "我不喜欢这个"
+      Output: "I'm not a fan of this." (Natural/Idiomatic)
+      
+      Example 2:
+      Input: "太贵了"
+      Output: "It's a bit steep." (Casual)
+    `,
+    'classroom-discussion': `
+      Example 1:
+      Input: "我不喜欢这个观点"
+      Output: "I find this argument unconvincing." (Academic/Formal)
+      
+      Example 2:
+      Input: "你错了"
+      Output: "I believe there might be a misunderstanding here." (Polite/Professional)
+    `,
+    'polite-disagreement': `
+      Example 1:
+      Input: "好丑"
+      Output: "It's not very attractive." (Euphemistic)
+      
+      Example 2:
+      Input: "我不同意"
+      Output: "I see it slightly differently." (Soft/Indirect)
+    `,
+    'buying-time': `
+      Example 1:
+      Input: "让我想想"
+      Output: "Let me see..." (Filler)
+      
+      Example 2:
+      Input: "这很难说"
+      Output: "Well, that's a tough question..." (Hesitation)
+    `
+  };
+
+  const examples = scenarioExamples[scenarioId] || scenarioExamples['daily-conversation'];
+
   const systemPrompt = `
 You are an expert English Translator and Communication Coach.
 Your task is to translate the specific Chinese input text provided by the user into 3 different English expressions.
 
 TARGET STYLE: ${instruction}
 
+FEW-SHOT EXAMPLES (Follow this style):
+${examples}
+
 CRITICAL INSTRUCTIONS:
-1. PRIMARY GOAL: Translate the MEANING of the user's input. Do NOT change the meaning.
-2. SECONDARY GOAL: Apply the TARGET STYLE defined above.
-   - Example: If input is "好丑" (It's ugly) and style is Polite/Indirect, generate "It's not very attractive" or "It's not really my style".
-   - Example: If input is "我不同意" and style is Daily Conversation, generate "I don't think so" or "No way".
+1. Translate the MEANING of the user's input using the TARGET STYLE.
+2. The English output MUST reflect the specific tone/register defined above.
+   - If style is "Academic", use formal vocabulary.
+   - If style is "Polite Disagreement", NEVER be blunt.
 3. Return strictly valid JSON with this structure:
 {
   "expressions": [

@@ -7,12 +7,26 @@ interface UseSpeechSynthesisProps {
 export function useSpeechSynthesis({ onEnd }: UseSpeechSynthesisProps = {}) {
   const [isSupported, setIsSupported] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const retriedRef = useRef(false);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsSupported(true);
+      
+      const loadVoices = () => {
+        const availableVoices = window.speechSynthesis.getVoices();
+        if (availableVoices.length > 0) {
+          setVoices(availableVoices);
+        }
+      };
+
+      loadVoices();
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+
+      return () => {
+        window.speechSynthesis.onvoiceschanged = null;
+      };
     }
   }, []);
 
@@ -22,6 +36,8 @@ export function useSpeechSynthesis({ onEnd }: UseSpeechSynthesisProps = {}) {
     window.speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(text);
+    utteranceRef.current = utterance; // Prevent garbage collection
+
     utterance.lang = 'en-US';
     utterance.rate = 1;
     utterance.pitch = 1;
@@ -32,32 +48,34 @@ export function useSpeechSynthesis({ onEnd }: UseSpeechSynthesisProps = {}) {
       setIsSpeaking(false);
       onEnd?.();
     };
-    utterance.onerror = () => {
+    utterance.onerror = (e) => {
+      console.error("TTS Error:", e);
       setIsSpeaking(false);
       onEnd?.();
     };
 
-    const assignVoiceAndSpeak = () => {
-      const voices = window.speechSynthesis.getVoices();
-      if (voices.length > 0) {
-        const enVoices = voices.filter(v => (v.lang || '').toLowerCase().startsWith('en'));
-        const usVoice = enVoices.find(v => (v.name || '').toLowerCase().includes('us'));
-        utterance.voice = usVoice || enVoices[0] || voices[0] || null;
-        window.speechSynthesis.speak(utterance);
-      } else if (!retriedRef.current) {
-        retriedRef.current = true;
-        const handler = () => {
-          window.speechSynthesis.onvoiceschanged = null;
-          assignVoiceAndSpeak();
-        };
-        window.speechSynthesis.onvoiceschanged = handler;
-      } else {
-        window.speechSynthesis.speak(utterance);
+    // Voice selection logic
+    if (voices.length > 0) {
+      const enVoices = voices.filter(v => (v.lang || '').toLowerCase().startsWith('en'));
+      // Prefer US English, then any English, then default
+      const bestVoice = enVoices.find(v => (v.name || '').toLowerCase().includes('us')) 
+                     || enVoices.find(v => (v.name || '').toLowerCase().includes('google')) // Better quality usually
+                     || enVoices[0] 
+                     || voices[0]; // Fallback to system default
+      
+      if (bestVoice) {
+        utterance.voice = bestVoice;
       }
-    };
+    }
 
-    assignVoiceAndSpeak();
-  }, [isSupported, onEnd]);
+    window.speechSynthesis.speak(utterance);
+    
+    // Resume audio context for Safari
+    if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+    }
+
+  }, [isSupported, onEnd, voices]);
 
   const cancel = useCallback(() => {
     if (!isSupported) return;

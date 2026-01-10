@@ -55,25 +55,47 @@ export function useSpeechSynthesis({ onEnd }: UseSpeechSynthesisProps = {}) {
     };
 
     // Voice selection logic
+    // 1. Try to find a voice that matches the user's preference or best available English
+    let selectedVoice: SpeechSynthesisVoice | undefined;
+    
     if (voices.length > 0) {
       const enVoices = voices.filter(v => (v.lang || '').toLowerCase().startsWith('en'));
-      // Prefer US English, then any English, then default
-      const bestVoice = enVoices.find(v => (v.name || '').toLowerCase().includes('us')) 
-                     || enVoices.find(v => (v.name || '').toLowerCase().includes('google')) // Better quality usually
-                     || enVoices[0] 
-                     || voices[0]; // Fallback to system default
       
-      if (bestVoice) {
-        utterance.voice = bestVoice;
-      }
+      // Priority: 
+      // 1. "Google US English" (High quality on Chrome/Android)
+      // 2. Any "US" English
+      // 3. "Google UK English" or other Google voices
+      // 4. Any English voice
+      // 5. Any voice (Fallback)
+      
+      selectedVoice = 
+           enVoices.find(v => (v.name || '').includes('Google') && (v.name || '').includes('US'))
+        || enVoices.find(v => (v.name || '').includes('US'))
+        || enVoices.find(v => (v.name || '').includes('Google'))
+        || enVoices[0]
+        || voices[0];
     }
 
-    window.speechSynthesis.speak(utterance);
-    
-    // Resume audio context for Safari
-    if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
+    // 2. Apply voice and language
+    if (selectedVoice) {
+      utterance.voice = selectedVoice;
+      utterance.lang = selectedVoice.lang; // Match the voice's language!
+    } else {
+      // If no voice found (voices array empty?), just try generic English
+      utterance.lang = 'en-US'; 
     }
+    
+    // 3. Mobile/Safari specific fixes
+    // Force resume if paused (common on iOS)
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+    
+    // Small timeout to allow cancel() to complete on some devices
+    setTimeout(() => {
+        window.speechSynthesis.speak(utterance);
+    }, 10);
+
 
   }, [isSupported, onEnd, voices]);
 
